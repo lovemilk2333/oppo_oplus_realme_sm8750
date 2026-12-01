@@ -119,7 +119,8 @@ jobs:
           chmod +x build_config.sh
           if [[ -n "$CONFIG_JSON" ]]; then
             printf '%s\n' "$CONFIG_JSON" > /tmp/build-config.import.json
-            eval "$(./build_config.sh import /tmp/build-config.import.json fastbuild_6.6.66)"
+            imports="$(./build_config.sh import /tmp/build-config.import.json fastbuild_6.6.66)" || { echo ">>> 构建配置导入失败，终止 workflow" >&2; exit 1; }
+            eval "$imports"
           else
             ksu_type="${{ github.event.inputs.ksu_type }}"
             susfs_enable="${{ github.event.inputs.susfs_enable }}"
@@ -822,7 +823,8 @@ jobs:
         run: |
           wget -q -O build_config.sh https://github.com/$GITHUB_REPOSITORY/raw/refs/heads/$GITHUB_REF_NAME/local/build_config.sh
           chmod +x build_config.sh
-          eval "$(./build_config.sh import "$GITHUB_WORKSPACE/build-config.json" "fastbuild_6.6.66")"
+          imports="$(./build_config.sh import "$GITHUB_WORKSPACE/build-config.json" "fastbuild_6.6.66")" || { echo ">>> 构建配置导入失败，终止 workflow" >&2; exit 1; }
+          eval "$imports"
           echo "ksu_type=$ksu_type" >> "$GITHUB_ENV"
           echo "susfs_enable=$susfs_enable" >> "$GITHUB_ENV"
           echo "kpm_enable=$kpm_enable" >> "$GITHUB_ENV"
