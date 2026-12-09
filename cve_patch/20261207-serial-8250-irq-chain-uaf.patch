@@ -1,0 +1,55 @@
+From: Lee Jones <lee@kernel.org>
+Date: Mon, 07 Dec 2026 16:59:15 +0000
+Subject: [PATCH] serial: 8250: Hold hash_mutex across serial_link_irq_chain()
+
+serial_get_or_create_irq_info() releases hash_mutex before returning
+struct irq_info *i to serial_link_irq_chain().  A concurrent
+serial_unlink_irq_chain() can therefore unlink and kfree(i) before
+serial_link_irq_chain() locks i->lock, causing a use-after-free, and
+serial_do_unlink() on request_irq() failure mutates the hash table
+without holding hash_mutex.
+
+Acquire guard(mutex)(&hash_mutex) at the start of
+serial_link_irq_chain() and assert it is held in
+serial_get_or_create_irq_info() and serial_do_unlink().
+
+[ vendor 6.6 adaptation: this tree still has the lookup inlined in
+  serial_link_irq_chain() and no serial_get_or_create_irq_info()
+  helper, so hash_mutex is now held across the whole function instead
+  of using guard(). ]
+
+Fixes: 25db8ad5c567 ("serial, 8250: remove NR_IRQ usage")
+Closes: https://sashiko.dev/#/bug/linux-a01c121e-7710-47c2-888a-d9a510eb9341
+Cc: stable@vger.kernel.org
+Signed-off-by: Lee Jones <lee@kernel.org>
+---
+ drivers/tty/serial/8250/8250_core.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletions(-)
+---
+--- a/drivers/tty/serial/8250/8250_core.c
++++ b/drivers/tty/serial/8250/8250_core.c
+@@ -152,6 +152,8 @@
+  */
+ static void serial_do_unlink(struct irq_info *i, struct uart_8250_port *up)
+ {
++	lockdep_assert_held(&hash_mutex);
++
+ 	spin_lock_irq(&i->lock);
+ 
+ 	if (!list_empty(i->head)) {
+@@ -194,7 +196,6 @@
+ 		i->irq = up->port.irq;
+ 		hlist_add_head(&i->node, h);
+ 	}
+-	mutex_unlock(&hash_mutex);
+ 
+ 	spin_lock_irq(&i->lock);
+ 
+@@ -213,6 +214,7 @@
+ 			serial_do_unlink(i, up);
+ 	}
+ 
++	mutex_unlock(&hash_mutex);
+ 	return ret;
+ }
+ 

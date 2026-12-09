@@ -1,0 +1,50 @@
+From: Lee Jones <lee@kernel.org>
+Date: Mon, 07 Dec 2026 16:59:15 +0000
+Subject: [PATCH] serial: 8250: Clear uart->gpios on unregister and registration failure
+
+mctrl_gpio_init() allocates struct mctrl_gpios with devm_kzalloc() tied
+to the registering device.  When the port is later unregistered or
+registration fails, devres frees that memory while uart->gpios retains a
+dangling pointer on the reused static serial8250_ports slot, causing a
+use-after-free when the slot is re-bound or handed back to ISA control.
+
+Clear uart->gpios before mctrl_gpio_init(), on registration failure, and
+after uart_remove_one_port() in serial8250_unregister_port().
+
+[ vendor 6.6 adaptation: register/unregister take the older 6.6
+  signatures, the changes are applied to the corresponding sites. ]
+
+Fixes: 4a96895f74c9 ("tty/serial/8250: use mctrl_gpio helpers")
+Closes: https://sashiko.dev/#/bug/linux-794f0c11-2b9a-449d-9b2a-cef585bb61a7
+Cc: stable@vger.kernel.org
+Signed-off-by: Lee Jones <lee@kernel.org>
+---
+ drivers/tty/serial/8250/8250_core.c | 3 +++
+ 1 file changed, 3 insertions(+), 0 deletions(-)
+---
+--- a/drivers/tty/serial/8250/8250_core.c
++++ b/drivers/tty/serial/8250/8250_core.c
+@@ -1085,6 +1085,7 @@
+ 		 * Only call mctrl_gpio_init(), if the device has no ACPI
+ 		 * companion device
+ 		 */
++		uart->gpios = NULL;
+ 		if (!has_acpi_companion(uart->port.dev)) {
+ 			gpios = mctrl_gpio_init(&uart->port, 0);
+ 			if (IS_ERR(gpios)) {
+@@ -1176,6 +1177,7 @@
+ 
+ err:
+ 	uart->port.dev = NULL;
++	uart->gpios = NULL;
+ 	mutex_unlock(&serial_mutex);
+ 	return ret;
+ }
+@@ -1203,6 +1205,7 @@
+ 	}
+ 
+ 	uart_remove_one_port(&serial8250_reg, &uart->port);
++	uart->gpios = NULL;
+ 	if (serial8250_isa_devs) {
+ 		uart->port.flags &= ~UPF_BOOT_AUTOCONF;
+ 		uart->port.type = PORT_UNKNOWN;

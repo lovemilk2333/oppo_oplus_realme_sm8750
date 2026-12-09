@@ -1,0 +1,32 @@
+From: Lee Jones <lee@kernel.org>
+Date: Mon, 07 Dec 2026 19:17:12 +0000
+Subject: [PATCH] EDAC/pci: Free pci->pvt_info on instance release
+
+edac_pci_alloc_ctl_info() allocates pci->pvt_info separately from pci
+when sz_pvt is non-zero, but edac_pci_instance_release() only frees pci,
+leaking pci->pvt_info on every PCI EDAC control teardown.
+
+Free pci->pvt_info in edac_pci_instance_release() before freeing pci.
+
+Fixes: fb8cd45ca39b ("EDAC/pci: Get rid of the silly one-shot memory allocation in edac_pci_alloc_ctl_info()")
+Cc: stable@vger.kernel.org
+Signed-off-by: Lee Jones <lee@kernel.org>
+---
+ drivers/edac/edac_pci_sysfs.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/edac/edac_pci_sysfs.c b/drivers/edac/edac_pci_sysfs.c
+index 3329a48ebcc0..a0ae2430333c 100644
+--- a/drivers/edac/edac_pci_sysfs.c
++++ b/drivers/edac/edac_pci_sysfs.c
+@@ -84,6 +84,7 @@ static void edac_pci_instance_release(struct kobject *kobj)
+ 	if (pci->sysfs_created)
+ 		kobject_put(edac_pci_top_main_kobj);
+ 
++	kfree(pci->pvt_info);
+ 	kfree(pci);	/* Free the control struct */
+ }
+ 
+-- 
+2.56.1.915.g69d5ec7298-goog
+
